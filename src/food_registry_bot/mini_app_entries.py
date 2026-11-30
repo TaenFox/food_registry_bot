@@ -39,6 +39,7 @@ from food_registry_bot.diary_editing import (
 )
 from food_registry_bot.diet import DisabledDietEvaluationService
 from food_registry_bot.extraction import InvalidExtractionPayload, JournalExtractionRequest
+from food_registry_bot.extraction.explicit_weights import match_explicit_food_weights
 from food_registry_bot.extraction.service import JournalExtractionService, ValidExtractionPayload
 from food_registry_bot.journal_write import (
     build_diet_evaluation_request_for_supported_diets,
@@ -303,24 +304,27 @@ def _save_fixed_water_scores(
 
 
 def _append_extracted_dishes(
-    session: Session, user: User, target_id: int, result: ValidExtractionPayload,
+    session: Session, user: User, target_id: int, result: ValidExtractionPayload, text: str,
 ) -> tuple[Entry, list[EntryItem]]:
     target = _locked_entries(session, user, {target_id}, lock_metrics=False)[target_id]
     preserve_entry_item_source_facts(target)
     if any(source.type is EntryType.FOOD for source in result.payload.entries):
         target.entry_type = EntryType.FOOD
+    extracted = [item for source in result.payload.entries for item in source.items]
+    weights = match_explicit_food_weights(text, [item.name for item in extracted]) or [None] * len(extracted)
     items = []
-    for source in result.payload.entries:
-        for item in source.items:
-            facts = {}
-            if item.is_beverage:
-                facts["beverage"] = True
-            if item.nutrition_label is not None:
-                facts["nutrition_label"] = item.nutrition_label.model_dump(mode="json")
-            items.append(EntryItemCreate(
-                name=item.name, quantity=item.quantity, unit=item.unit,
-                source_type="extraction_payload", source_facts=facts,
-            ))
+    for item, weight in zip(extracted, weights):
+        facts = {}
+        if item.is_beverage:
+            facts["beverage"] = True
+        if item.nutrition_label is not None:
+            facts["nutrition_label"] = item.nutrition_label.model_dump(mode="json")
+        if weight is not None:
+            facts["weight_grams"] = weight
+        items.append(EntryItemCreate(
+            name=item.name, quantity=item.quantity, unit=item.unit,
+            source_type="extraction_payload", source_facts=facts,
+        ))
     return target, EntryRepository(session).append_items(target, items)
 
 
@@ -442,7 +446,7 @@ class MiniAppEntryWriter:
 
                 added_item_ids = nutrition_item_ids = None
                 if command.target_entry_id is not None:
-                    target, added = _append_extracted_dishes(session, user, command.target_entry_id, result)
+                    target, added = _append_extracted_dishes(session, user, command.target_entry_id, result, command.text)
                     entries = [target]
                     added_item_ids = {item.id for item in added}
                     nutrition_item_ids = {item.id for item in added if not is_plain_water(item)}

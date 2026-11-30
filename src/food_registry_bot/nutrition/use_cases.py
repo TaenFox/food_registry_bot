@@ -88,15 +88,20 @@ class StoredEntryNutritionEstimationUseCase:
         recovered_weights: dict[int, int] = {}
         if recover_weights:
             for entry in entries:
-                recovered_weights.update(recoverable_food_weights(entry))
+                recovered_weights.update({
+                    item_id: weight for item_id, weight in recoverable_food_weights(entry).items()
+                    if item_ids is None or item_id in item_ids
+                })
         selected_item_ids = item_ids
-        if recovered_weights:
+        if recover_weights:
             required_codes = set(SUPPORTED_NUTRITION_METRIC_CODES)
             recoverable_item_ids = {
                 item.id
                 for entry in entries
                 for item in entry.items
-                if item.id in recovered_weights or item_lacks_metrics(item, required_codes)
+                if not required_codes.issubset((item.source_facts or {}).get("manual_metrics", ()))
+                and (not recovered_weights or item.id in recovered_weights
+                     or item_lacks_metrics(item, required_codes, respect_manual=True))
             }
             selected_item_ids = recoverable_item_ids if item_ids is None else item_ids & recoverable_item_ids
         prepared_request = prepare_nutrition_request_from_entries(
