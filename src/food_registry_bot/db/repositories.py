@@ -86,6 +86,7 @@ class EntryItemCreate:
     unit: str | None = None
     confidence: str | None = None
     source_type: str | None = None
+    source_facts: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -905,8 +906,10 @@ class DailyGoalSnapshotRepository:
         ).one()
 
 
-def item_lacks_metrics(item: EntryItem, required_metric_codes: set[str]) -> bool:
+def item_lacks_metrics(item: EntryItem, required_metric_codes: set[str], *, respect_manual: bool = False) -> bool:
     available_codes = {metric.metric.code for metric in item.metrics if metric.metric is not None}
+    if respect_manual:
+        available_codes.update((item.source_facts or {}).get("manual_metrics", ()))
     return not required_metric_codes.issubset(available_codes)
 
 
@@ -943,20 +946,26 @@ class EntryRepository:
         self._session.flush()
 
         for position, item in enumerate(items or []):
-            self._session.add(
-                EntryItem(
-                    entry_id=entry.id,
-                    position=position,
-                    name=item.name,
-                    quantity=item.quantity,
-                    unit=item.unit,
-                    confidence=item.confidence,
-                    source_type=item.source_type,
-                )
-            )
-
+            self._session.add(self._new_item(entry.id, position, item))
         self._session.flush()
         return entry
+
+    @staticmethod
+    def _new_item(entry_id: int, position: int, item: EntryItemCreate) -> EntryItem:
+        return EntryItem(
+            entry_id=entry_id, position=position, name=item.name, quantity=item.quantity, unit=item.unit,
+            confidence=item.confidence, source_type=item.source_type, source_facts=item.source_facts,
+        )
+
+    def append_items(self, entry: Entry, items: list[EntryItemCreate]) -> list[EntryItem]:
+        first_position = max((item.position for item in entry.items), default=-1) + 1
+        added = [
+            self._new_item(entry.id, position, item)
+            for position, item in enumerate(items, start=first_position)
+        ]
+        entry.items.extend(added)
+        self._session.flush()
+        return added
 
     def list_recent_for_user(self, *, user_id: int, limit: int = 5, offset: int = 0) -> list[Entry]:
         statement = (
@@ -1136,7 +1145,7 @@ class EntryRepository:
         required_metric_code_set = set(required_metric_codes)
         for entry in self._session.scalars(statement):
             lacks_metrics = any(
-                item_lacks_metrics(item, required_metric_code_set) for item in entry.items
+                item_lacks_metrics(item, required_metric_code_set, respect_manual=True) for item in entry.items
             )
             if lacks_metrics or (additional_candidate is not None and additional_candidate(entry)):
                 incomplete_entry_ids.append(entry.id)
