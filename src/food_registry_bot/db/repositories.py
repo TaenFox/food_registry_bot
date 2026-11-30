@@ -86,6 +86,7 @@ class EntryItemCreate:
     unit: str | None = None
     confidence: str | None = None
     source_type: str | None = None
+    source_facts: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -937,26 +938,28 @@ class EntryRepository:
             extraction_model=extraction_model,
             extraction_raw_payload=extraction_raw_payload,
             llm_comment=llm_comment,
+            items=[],
             occurred_at=occurred_at,
         )
         self._session.add(entry)
         self._session.flush()
 
-        for position, item in enumerate(items or []):
-            self._session.add(
-                EntryItem(
-                    entry_id=entry.id,
-                    position=position,
-                    name=item.name,
-                    quantity=item.quantity,
-                    unit=item.unit,
-                    confidence=item.confidence,
-                    source_type=item.source_type,
-                )
-            )
-
-        self._session.flush()
+        if items:
+            self.append_items(entry, items)
         return entry
+
+    def append_items(self, entry: Entry, items: list[EntryItemCreate]) -> list[EntryItem]:
+        first_position = max((item.position for item in entry.items), default=-1) + 1
+        added = [
+            EntryItem(
+                position=position, name=item.name, quantity=item.quantity, unit=item.unit,
+                confidence=item.confidence, source_type=item.source_type, source_facts=item.source_facts,
+            )
+            for position, item in enumerate(items, start=first_position)
+        ]
+        entry.items.extend(added)
+        self._session.flush()
+        return added
 
     def list_recent_for_user(self, *, user_id: int, limit: int = 5, offset: int = 0) -> list[Entry]:
         statement = (

@@ -12,6 +12,7 @@ from food_registry_bot.db.repositories import (
     EntryRepository,
 )
 from food_registry_bot.nutrition.contract import SUPPORTED_NUTRITION_METRIC_CODES
+from food_registry_bot.nutrition.journal_adapter import preserve_entry_item_source_facts
 
 
 def copy_food_items(
@@ -21,12 +22,18 @@ def copy_food_items(
     occurred_at: datetime,
     portions: list[tuple[EntryItem, int | None]],
     entry_type: EntryType = EntryType.FOOD,
+    target_entry: Entry | None = None,
 ) -> Entry:
-    entry = EntryRepository(session).create(
-        user_id=user_id,
-        entry_type=entry_type,
-        occurred_at=occurred_at,
-        items=[
+    repository = EntryRepository(session)
+    entry = target_entry
+    if entry is None:
+        entry = repository.create(user_id=user_id, entry_type=entry_type, occurred_at=occurred_at)
+    else:
+        preserve_entry_item_source_facts(entry)
+        if entry_type is EntryType.FOOD:
+            entry.entry_type = EntryType.FOOD
+    added = repository.append_items(
+        entry, [
             EntryItemCreate(
                 name=item.name,
                 quantity=item.quantity if quantity is None else quantity,
@@ -38,9 +45,9 @@ def copy_food_items(
         ],
     )
     metrics = EntryItemMetricRepository(session)
-    for target, (source, quantity) in zip(sorted(entry.items, key=lambda item: item.position), portions):
-        if (source.source_facts or {}).get("beverage") is True:
-            target.source_facts = {"beverage": True}
+    for target, (source, quantity) in zip(added, portions):
+        facts = source.source_facts or {}
+        target.source_facts = {key: facts[key] for key in ("beverage", "manual_metrics") if key in facts}
         ratio = quantity / source.quantity if quantity is not None and source.quantity else 1
         values = []
         for metric in source.metrics:

@@ -79,6 +79,7 @@ class StoredEntryNutritionEstimationUseCase:
         *,
         entry_ids: list[int],
         recover_weights: bool = False,
+        item_ids: set[int] | None = None,
     ) -> SuccessfulNutritionEstimation | SkippedNutritionEstimation | FailedNutritionEstimation:
         entries = self._entry_repository.list_by_ids(entry_ids=entry_ids)
         if not entries:
@@ -88,15 +89,16 @@ class StoredEntryNutritionEstimationUseCase:
         if recover_weights:
             for entry in entries:
                 recovered_weights.update(recoverable_food_weights(entry))
-        selected_item_ids = None
+        selected_item_ids = item_ids
         if recovered_weights:
             required_codes = set(SUPPORTED_NUTRITION_METRIC_CODES)
-            selected_item_ids = {
+            recoverable_item_ids = {
                 item.id
                 for entry in entries
                 for item in entry.items
                 if item.id in recovered_weights or item_lacks_metrics(item, required_codes)
             }
+            selected_item_ids = recoverable_item_ids if item_ids is None else item_ids & recoverable_item_ids
         prepared_request = prepare_nutrition_request_from_entries(
             entries, recovered_weights=recovered_weights, selected_item_ids=selected_item_ids
         )
