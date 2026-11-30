@@ -15,7 +15,6 @@ function createRepeatEntryView({ request, findHistory, handleAccessError, expire
     const historyItems = history.querySelector(".history-items");
     const historyStatus = history.querySelector(".history-status");
     const apply = history.querySelector(".history-apply");
-    const maxItems = 24;
     const draft = new Map();
     const selected = new Map();
     const errors = {
@@ -31,6 +30,8 @@ function createRepeatEntryView({ request, findHistory, handleAccessError, expire
     let onHistoryBack;
     let attempt;
     let submitting = false;
+    let maxItems = 24;
+    let target;
 
     function addDish(dish) {
         const unit = portionUnit(dish.unit);
@@ -48,7 +49,7 @@ function createRepeatEntryView({ request, findHistory, handleAccessError, expire
         const valid = entries.length > 0 && entries.every(({ quantity }) =>
             quantity === null || (Number.isInteger(quantity) && quantity > 0 && quantity <= 2_147_483_647));
         submit.disabled = submitting || !valid || draft.size > maxItems;
-        const totals = Object.fromEntries([...Object.keys(editableMetricLabels), "fiber"].map(code => {
+        const totals = Object.fromEntries(Object.keys(editableMetricLabels).map(code => {
             const known = entries.map(item => scaledValue(item, code)).filter(Number.isFinite);
             return [code, { value: known.length && valid ? known.reduce((sum, value) => sum + value, 0) : null,
                 complete: entries.every(item => item.dish.water || Number.isFinite(scaledValue(item, code))) }];
@@ -202,7 +203,7 @@ function createRepeatEntryView({ request, findHistory, handleAccessError, expire
         onHistoryBack = undefined;
         history.hidden = true;
         form.hidden = false;
-        title.textContent = "Новая запись";
+        title.textContent = target ? "Добавить блюда" : "Новая запись";
         close.setAttribute("aria-label", "Закрыть форму");
         renderDraft();
         status.textContent = draft.size > maxItems ? `Оставьте до ${maxItems} блюд в записи.` : "";
@@ -219,6 +220,8 @@ function createRepeatEntryView({ request, findHistory, handleAccessError, expire
         status.textContent = "";
         attempt = undefined;
         onHistoryBack = undefined;
+        target = undefined;
+        maxItems = 24;
     }
 
     function start(initial) {
@@ -231,13 +234,24 @@ function createRepeatEntryView({ request, findHistory, handleAccessError, expire
 
     function openMeal(meal) {
         if (!start(defaults(true))) return;
+        maxItems = Math.max(maxItems, meal.dishes.length);
         meal.dishes.forEach(dish => addDish({ ...dish, entry_id: meal.id }));
+        showDestination(null);
         showDraft();
         dialog.showModal();
     }
 
-    function openHistory(initial, back) {
+    function showDestination(meal) {
+        target = meal;
+        form.querySelector(".entry-date-time").hidden = Boolean(target);
+        date.disabled = time.disabled = Boolean(target);
+        dialog.querySelector(".entry-target").textContent = target ? "Приём пищи · " + target.time : "";
+        submit.textContent = target ? "Добавить в запись" : "Сохранить запись";
+    }
+
+    function openHistory({ initial, meal }, back) {
         if (!start(initial)) return;
+        showDestination(meal);
         onHistoryBack = back;
         dialog.showModal();
         showHistory();
@@ -272,25 +286,29 @@ function createRepeatEntryView({ request, findHistory, handleAccessError, expire
     form.addEventListener("submit", async event => {
         event.preventDefault();
         if (submitting || expire() || submit.disabled) return;
-        const command = { local_date: date.value, local_time: time.value, items: [...draft.values()].map(
+        const destination = target ? { target_entry_id: target.id } : { local_date: date.value, local_time: time.value };
+        const command = { ...destination, items: [...draft.values()].map(
             ({ dish, quantity }) => ({ item_id: dish.id, entry_id: dish.entry_id, revision: dish.revision,
                 ...(quantity !== null && quantity !== dish.quantity ? { quantity } : {}) })
         ) };
         const signature = JSON.stringify(command);
         if (attempt?.signature !== signature) attempt = { signature, id: crypto.randomUUID() };
         submitting = true;
-        const controls = [close, ...form.elements];
+        const controls = [close, ...form.elements].filter(control => !control.disabled);
         controls.forEach(control => { control.disabled = true; });
         status.textContent = "Сохраняю…";
         try {
             const result = await request({ ...command, request_id: attempt.id });
             if (expire() || handleAccessError(result)) return;
             if (result.response.ok) {
-                await onSaved(result.payload.summary_date);
+                const meal = target;
                 clear();
+                await onSaved(result.payload.summary_date, meal);
             } else {
                 if (result.payload.error === "entry_request_conflict") attempt = undefined;
-                status.textContent = errors[result.payload.error] || "Не удалось сохранить запись.";
+                status.textContent = result.payload.error === "entry_missing" && target
+                    ? "Приём пищи или одна из исходных записей больше недоступны."
+                    : errors[result.payload.error] || "Не удалось сохранить запись.";
             }
         } catch {
             if (dialog.open) status.textContent = "Не удалось подтвердить сохранение. Попробуйте ещё раз.";

@@ -808,6 +808,89 @@ def find_meal(payload, entry_id):
     return next(meal for day in payload["days"] for meal in day["meals"] if meal["id"] == entry_id)
 
 
+async def test_manual_dish_can_append_or_create_and_preserves_optional_metrics(editable_diary):
+    factory, ids = editable_diary
+    app = create_diary_app(factory, token=TOKEN, admin_user_ids=())
+    with factory.begin() as session:
+        entry = session.get(Entry, ids["target"])
+        original_count = session.query(Entry).count()
+        occurred_at = entry.occurred_at
+        session.add(UserAccess(telegram_user_id=2, is_allowed=True))
+    command = {
+        "action": "manual_dish", "request_id": str(uuid4()), "target_entry_id": ids["target"],
+        "name": "Ржаной хлеб", "quantity": 40, "unit": "g",
+        "metrics": {"calories": 220, "fiber": 8, "fat": 0},
+    }
+    saved = await submit_entry(app, command)
+    assert saved[0] == 200
+    assert await submit_entry(app, command) == saved
+    assert await submit_entry(app, {**command, "quantity": 50}) == (409, {"error": "entry_request_conflict"})
+    assert await submit_entry(app, {**command, "request_id": str(uuid4())}, user_id=2) == (404, {"error": "entry_missing"})
+    with factory() as session:
+        entry = session.get(Entry, ids["target"])
+        assert entry.occurred_at == occurred_at and session.query(Entry).count() == original_count
+        assert [item.position for item in entry.items] == [5, 6]
+    _, diary = await request_diary(app, init_data=telegram_init_data(1))
+    dish = find_meal(diary, ids["target"])["dishes"][-1]
+    assert dish["metrics"] == {"calories": 88, "protein": None, "fat": 0, "carbs": None, "fiber": 3.2}
+    status, edited = await mutate_diary(app, {
+        "action": "edit", "entry_id": ids["target"], "item_id": dish["id"], "revision": dish["revision"],
+        "quantity": 40, "unit": "g", "per_100": {"fiber": None},
+    })
+    assert status == 200 and find_meal(edited, ids["target"])["dishes"][-1]["metrics"]["fiber"] is None
+    now = datetime.now(timezone.utc)
+    separate = {
+        **command, "request_id": str(uuid4()), "target_entry_id": None,
+        "local_date": now.date().isoformat(), "local_time": "12:30",
+        "name": "Сок", "unit": "ml", "beverage": True, "basis": "portion",
+        "metrics": {"calories": 35, "fiber": 0.2},
+    }
+    assert (await submit_entry(app, separate))[0] == 200
+    with factory() as session:
+        item = session.query(EntryItem).filter_by(name="Сок").one()
+        assert item.entry_id != ids["target"] and item.source_facts["beverage"] is True
+        assert {metric.metric.code: metric.value for metric in item.metrics} == {"calories": 35, "fiber": 0.2}
+
+
+async def test_history_can_append_a_copy_to_the_same_meal(editable_diary):
+    factory, ids = editable_diary
+    app = create_diary_app(factory, token=TOKEN, admin_user_ids=())
+    _, diary = await request_diary(app, init_data=telegram_init_data(1))
+    (source,) = find_meal(diary, ids["target"])["dishes"]
+    assert (await submit_entry(app, {
+        "request_id": str(uuid4()), "target_entry_id": ids["target"],
+        "items": [{"entry_id": ids["target"], "item_id": source["id"], "revision": source["revision"], "quantity": 40}],
+    }))[0] == 200
+    _, diary = await request_diary(app, init_data=telegram_init_data(1))
+    original, copy = find_meal(diary, ids["target"])["dishes"]
+    assert original == source and copy["id"] != source["id"]
+    assert copy["quantity"] == 40 and copy["metrics"]["fiber"] == 2
+
+
+async def test_ai_append_only_estimates_added_items_and_reuses_the_original_record(diary_db):
+    _, app, extract, estimate = entry_writer(diary_db, [
+        {"type": "food", "items": [{"name": "Овсянка", "quantity": 180, "unit": "g"}]},
+        {"type": "water", "items": [{"name": "water", "quantity": 250, "unit": "ml"}]},
+    ])
+    before = {
+        "action": "manual_dish", "request_id": str(uuid4()),
+        "local_date": datetime.now(timezone.utc).date().isoformat(), "local_time": "13:15",
+        "name": "Хлеб", "quantity": 50, "unit": "g", "basis": "portion", "metrics": {"calories": 100},
+    }
+    assert (await submit_entry(app, before))[0] == 200
+    with diary_db() as session:
+        entry_id = session.query(Entry).one().id
+    command = {"request_id": str(uuid4()), "target_entry_id": entry_id, "text": "Овсянка 180 г и вода 250 мл"}
+    saved = await submit_entry(app, command)
+    assert saved[0] == 200 and await submit_entry(app, command) == saved
+    assert extract.call_count == estimate.call_count == 1
+    assert [item.name for item in estimate.call_args.args[0].items] == ["Овсянка"]
+    with diary_db() as session:
+        meal = session.query(Entry).one()
+        assert [item.name for item in meal.items] == ["Хлеб", "Овсянка", "water"]
+        assert [metric.value for metric in meal.items[0].metrics] == [100]
+
+
 async def test_repeat_meal_searches_own_history_and_copies_one_entry(editable_diary):
     factory, ids = editable_diary
     app = create_diary_app(factory, token=TOKEN, admin_user_ids=())

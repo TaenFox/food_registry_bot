@@ -34,6 +34,7 @@ from food_registry_bot.diary_editing import (
 from food_registry_bot.mini_app_entries import (
     MINI_APP_ENTRY_COMMAND,
     CreateMiniAppEntry,
+    ManualDishEntry,
     MiniAppEntryError,
     QuickWaterEntry,
     RepeatMiniAppEntry,
@@ -326,7 +327,7 @@ def create_diary_app(
         except ValidationError:
             return response(400, invalid)
         try:
-            if isinstance(command, (RepeatMiniAppEntry, QuickWaterEntry)):
+            if isinstance(command, (RepeatMiniAppEntry, QuickWaterEntry, ManualDishEntry)):
                 summary_date = await asyncio.to_thread(
                     write_prepared_entry, session_factory, telegram_user_id, admin_user_ids, command,
                 )

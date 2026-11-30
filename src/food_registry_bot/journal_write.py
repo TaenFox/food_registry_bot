@@ -117,7 +117,9 @@ def resolve_diet_service(
     )
 
 
-def build_diet_evaluation_request_for_supported_diets(entries: list, diets: list) -> DietEvaluationRequest | None:
+def build_diet_evaluation_request_for_supported_diets(
+    entries: list, diets: list, *, item_ids: set[int] | None = None,
+) -> DietEvaluationRequest | None:
     if not entries or not diets:
         return None
 
@@ -137,7 +139,7 @@ def build_diet_evaluation_request_for_supported_diets(entries: list, diets: list
     items: list[DietEvaluationItemInput] = []
     for entry in entries:
         for item in sorted(entry.items, key=lambda current: current.position):
-            if item.name == "water":
+            if item.name == "water" or (item_ids is not None and item.id not in item_ids):
                 continue
             items.append(
                 DietEvaluationItemInput(
@@ -154,14 +156,16 @@ def build_diet_evaluation_request_for_supported_diets(entries: list, diets: list
     return DietEvaluationRequest(diets=diet_inputs, items=items)
 
 
-def build_fixed_diet_payload_for_water_entries(entries: list, diets: list) -> DietEvaluationPayload | None:
+def build_fixed_diet_payload_for_water_entries(
+    entries: list, diets: list, *, item_ids: set[int] | None = None,
+) -> DietEvaluationPayload | None:
     if not entries or not diets:
         return None
 
     item_results: list[DietEvaluationItemResult] = []
     for entry in entries:
         for item in sorted(entry.items, key=lambda current: current.position):
-            if item.name != "water":
+            if item.name != "water" or (item_ids is not None and item.id not in item_ids):
                 continue
             scores = []
             for diet in diets:

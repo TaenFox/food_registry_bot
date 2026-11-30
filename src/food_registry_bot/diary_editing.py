@@ -47,6 +47,7 @@ class Per100Values(BaseModel):
     protein: Optional[MetricValue] = None
     fat: Optional[MetricValue] = None
     carbs: Optional[MetricValue] = None
+    fiber: Optional[MetricValue] = None
 
 
 class VersionedDishAction(DiaryAction):
@@ -215,7 +216,7 @@ def _edit_dish(
             value = values[code] * (command.quantity / old_quantity)
             confidence = current_metrics[code].confidence
         else:
-            if old_quantity is None and code in Per100Values.model_fields and code in values:
+            if old_quantity is None and code != "fiber" and code in values:
                 dropped.add(code)
             continue
         if not math.isfinite(value):
