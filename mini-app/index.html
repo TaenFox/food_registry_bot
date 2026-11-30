@@ -14,6 +14,7 @@
   <script defer src="assets/settings.js"></script>
   <script defer src="assets/files.js"></script>
   <script defer src="assets/entry.js"></script>
+  <script defer src="assets/dish-editor.js"></script>
   <script defer src="assets/repeat-entry.js"></script>
   <script defer src="assets/diary.js"></script>
 </head>
@@ -159,28 +160,76 @@
         <button type="button" data-screen="settings">Настройки</button>
       </nav>
     </footer>
-    <dialog id="entry-composer" class="entry-composer" aria-labelledby="entry-title">
+    <dialog id="entry-composer" class="entry-composer viewport-composer" aria-labelledby="entry-title">
       <header>
-        <h2 id="entry-title">Новая запись</h2>
+        <div><h2 id="entry-title">Новая запись</h2><p class="entry-target"></p></div>
         <button type="button" class="entry-close" aria-label="Закрыть форму">×</button>
       </header>
       <form>
-        <label>Что съели или выпили?
-          <textarea name="meal" rows="3" maxlength="800" required autofocus
-            placeholder="Гречка 150 г, курица 120 г, кофе 200 мл"></textarea>
-        </label>
-        <button type="button" class="entry-history">Из истории</button>
-        <div class="entry-date-time">
-          <label>Дата<input type="date" name="local_date" required></label>
-          <label>Время<input type="time" name="local_time" required></label>
+        <div class="entry-modes" role="group" aria-label="Способ добавления">
+          <button type="button" class="entry-manual">Вручную</button>
+          <button type="button" aria-pressed="true" autofocus>С ИИ</button>
+          <button type="button" class="entry-history">Из истории</button>
         </div>
-        <p class="entry-status" role="status"></p>
-        <button type="submit" class="entry-submit">Записать</button>
+        <div class="composer-scroll">
+          <label>Что съели или выпили?
+            <textarea name="meal" rows="3" maxlength="800" required
+              placeholder="Гречка 150 г, курица 120 г, кофе 200 мл"></textarea>
+          </label>
+          <div class="entry-date-time">
+            <label>Дата<input type="date" name="local_date" required></label>
+            <label>Время<input type="time" name="local_time" required></label>
+          </div>
+        </div>
+        <div class="entry-form-footer">
+          <p class="entry-status" role="status"></p>
+          <button type="submit" class="entry-submit">Записать</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="dish-editor" class="entry-composer viewport-composer" aria-labelledby="dish-editor-title">
+      <header>
+        <div><h2 id="dish-editor-title">Добавить блюдо</h2><p class="entry-target"></p></div>
+        <button type="button" class="entry-close" aria-label="Закрыть форму" autofocus>×</button>
+      </header>
+      <form>
+        <div class="entry-modes" role="group" aria-label="Способ добавления">
+          <button type="button" aria-pressed="true">Вручную</button>
+          <button type="button" class="entry-ai">С ИИ</button>
+          <button type="button" class="entry-history">Из истории</button>
+        </div>
+        <div class="composer-scroll">
+          <label class="dish-name-field">Название блюда<input name="name" type="text" maxlength="255" required></label>
+          <div class="entry-date-time">
+            <label>Дата<input type="date" name="local_date" required></label>
+            <label>Время<input type="time" name="local_time" required></label>
+          </div>
+          <div class="editor-grid">
+            <label>Количество<input type="number" name="quantity" min="1" max="2147483647" step="1" inputmode="numeric" required></label>
+            <label>Единица<select name="unit"><option value="g">г</option><option value="ml">мл</option></select></label>
+          </div>
+          <p class="entry-target dish-existing-portion" hidden></p>
+          <label class="dish-beverage"><input type="checkbox" name="beverage"> Напиток</label>
+          <fieldset>
+            <legend>КБЖУ и клетчатка</legend>
+            <div class="entry-modes dish-basis" role="group" aria-label="Основа расчёта">
+              <button type="button" data-basis="per_100" aria-pressed="true">На 100 г</button>
+              <button type="button" data-basis="portion" aria-pressed="false">На порцию</button>
+            </div>
+            <div class="editor-grid dish-nutrients"></div>
+            <p class="entry-target">Неизвестные значения можно оставить пустыми.</p>
+          </fieldset>
+        </div>
+        <div class="entry-form-footer">
+          <p class="entry-target dish-preview" aria-live="polite"></p>
+          <p class="entry-status" role="status"></p>
+          <button type="submit" class="entry-submit">Сохранить</button>
+        </div>
       </form>
     </dialog>
     <dialog id="repeat-composer" class="entry-composer" aria-labelledby="repeat-title">
       <header>
-        <h2 id="repeat-title">Новая запись</h2>
+        <div><h2 id="repeat-title">Новая запись</h2><p class="entry-target"></p></div>
         <button type="button" class="entry-close" aria-label="Закрыть форму">×</button>
       </header>
       <form>

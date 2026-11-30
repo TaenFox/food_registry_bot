@@ -29,8 +29,9 @@ const editableMetricLabels = {
     protein: "Белки",
     fat: "Жиры",
     carbs: "Углеводы",
+    fiber: "Клетчатка",
 };
-const metricLabels = { ...editableMetricLabels, fiber: "Клетчатка", water: "Выпито" };
+const metricLabels = { ...editableMetricLabels, water: "Выпито" };
 const portionUnits = { g: "г", ml: "мл" };
 const formatter = new Intl.NumberFormat("ru", { maximumFractionDigits: 1 });
 const fullDate = new Intl.DateTimeFormat("ru", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -278,79 +279,6 @@ function formActions(itemId, label, className = "primary") {
     return actions;
 }
 
-function editDishForm(meal, dish) {
-    const form = element("form");
-    const savedUnit = portionUnit(dish.unit);
-    const portion = element("div", undefined, "dish-fields");
-    const quantityField = numberField("", "quantity");
-    const quantityLabel = element("span");
-    const quantity = quantityField.querySelector("input");
-    quantityField.prepend(quantityLabel);
-    const unitField = element("label", "Единица");
-    const unitSelect = element("select");
-    for (const [unit, label] of Object.entries(portionUnits)) {
-        const option = element("option", label);
-        option.value = unit;
-        unitSelect.append(option);
-    }
-    unitSelect.value = savedUnit || "g";
-    if (dish.water) {
-        unitSelect.value = "ml";
-        unitSelect.disabled = true;
-    }
-    unitField.append(unitSelect);
-    portion.append(quantityField, unitField);
-    form.append(portion);
-    if (!savedUnit && dish.quantity != null && dish.unit) {
-        form.append(element("p", `Сохранено: ${dish.quantity} ${dish.unit}`, "meal-note"));
-    }
-    const fieldset = element("fieldset");
-    const basis = element("legend");
-    const fields = element("div", undefined, "dish-fields");
-    const initial = {};
-    for (const code of Object.keys(editableMetricLabels)) {
-        const unit = code === "calories" ? "ккал" : "г";
-        const field = numberField(`${editableMetricLabels[code]}, ${unit}`, code);
-        field.querySelector("input").required = false;
-        fields.append(field);
-    }
-    fieldset.append(basis, fields);
-    form.append(fieldset, formActions(dish.id, "Сохранить"));
-    const updatePortionFields = () => {
-        const isVolume = unitSelect.value === "ml";
-        const savedQuantity = unitSelect.value === savedUnit && dish.quantity > 0 ? dish.quantity : null;
-        const unit = portionUnits[unitSelect.value];
-        quantityLabel.textContent = `${isVolume ? "Объём" : "Вес"}, ${unit}`;
-        quantity.value = savedQuantity ?? "";
-        basis.textContent = `КБЖУ на 100 ${unit}`;
-        for (const code of Object.keys(editableMetricLabels)) {
-            const value = savedQuantity && dish.metrics[code] !== null
-                ? Number((dish.metrics[code] * 100 / savedQuantity).toFixed(4))
-                : undefined;
-            initial[code] = value;
-            form.elements.namedItem(code).value = value ?? "";
-        }
-    };
-    unitSelect.addEventListener("change", updatePortionFields);
-    updatePortionFields();
-    form.addEventListener("submit", event => {
-        event.preventDefault();
-        const data = new FormData(form);
-        const per100 = {};
-        for (const code of Object.keys(editableMetricLabels)) {
-            const input = data.get(code);
-            const value = input === "" ? (initial[code] === undefined ? undefined : null) : Number(input);
-            if (initial[code] !== value) per100[code] = value;
-        }
-        saveDish(form, {
-            action: "edit", entry_id: meal.id, item_id: dish.id,
-            revision: dish.revision, quantity: Number(data.get("quantity")), unit: unitSelect.value,
-            per_100: per100,
-        }, "Блюдо обновлено.");
-    });
-    return form;
-}
-
 function moveDishForm(day, meal, dish) {
     const form = element("form");
     const label = element("label", "Перенести в запись");
@@ -399,9 +327,7 @@ function deleteDishForm(meal, dish) {
 
 function dishPanel(day, meal, dish) {
     const panel = element("div", undefined, "dish-panel");
-    if (openedDish.mode === "edit") {
-        panel.append(editDishForm(meal, dish));
-    } else if (openedDish.mode === "move") {
+    if (openedDish.mode === "move") {
         panel.append(moveDishForm(day, meal, dish));
     } else if (openedDish.mode === "delete") {
         panel.append(deleteDishForm(meal, dish));
@@ -412,7 +338,7 @@ function dishPanel(day, meal, dish) {
             renderMeals(day);
             focusDish(dish.id, selector);
         };
-        const edit = actionButton("Изменить", () => open("edit", "input"));
+        const edit = actionButton("Изменить", () => dishEditor.open({ meal, dish }));
         const move = actionButton("Перенести", () => open("move", "select"));
         move.disabled = day.meals.length < 2;
         const remove = actionButton("Удалить", () => open("delete", ".dish-actions button"), "danger");
@@ -433,6 +359,7 @@ function renderMeals(day) {
     }
     for (const meal of day.meals) {
         const group = element("article", undefined, "meal");
+        group.dataset.entryId = meal.id;
         const header = element("header");
         const heading = element("h2");
         const time = element("time", meal.time);
@@ -472,9 +399,13 @@ function renderMeals(day) {
         }
         group.append(header, list);
         if (meal.dishes.length) {
-            group.append(actionButton("Повторить приём пищи", () => {
+            const actions = element("div", undefined, "meal-actions");
+            actions.append(actionButton("+ Добавить блюдо", () => {
+                if (!entryButton.disabled && !expire()) dishEditor.open({ meal });
+            }, "meal-add"), actionButton("Повторить запись", () => {
                 if (!entryButton.disabled && !expire()) repeatEntryView.openMeal(meal);
             }, "meal-repeat"));
+            group.append(actions);
         }
         mealList.append(group);
     }
@@ -548,6 +479,7 @@ function clearDiary(message) {
     settingsView.clear();
     filesView.clear();
     entryView.clear();
+    dishEditor.clear();
     repeatEntryView.clear();
     entryFeedback.hidden = true;
     entryFeedback.textContent = "";
@@ -722,10 +654,14 @@ function entryDefaults(useCurrentTime = false) {
     return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
-async function entrySaved(summaryDate) {
-    entryFeedback.textContent = "Запись добавлена · " + fullDate.format(new Date(summaryDate));
+async function entrySaved(summaryDate, meal = null) {
+    entryFeedback.textContent = meal ? "Блюда добавлены в запись · " + meal.time
+        : "Запись добавлена · " + fullDate.format(new Date(summaryDate));
     entryFeedback.hidden = false;
     await refreshDiary(summaryDate);
+    if (meal && model && activeScreen === "diary") {
+        mealList.querySelector(`[data-entry-id="${meal.id}"] .meal-add`)?.focus();
+    }
     if (activeScreen === "report" && model) reportView.open();
 }
 
@@ -783,7 +719,8 @@ const entryView = createEntryView({
     expire,
     defaults: entryDefaults,
     onSaved: entrySaved,
-    onHistory: initial => repeatEntryView.openHistory(initial, entryView.open),
+    onHistory: options => repeatEntryView.openHistory(options, () => entryView.open(options)),
+    onManual: options => dishEditor.open(options),
 });
 const repeatEntryView = createRepeatEntryView({
     request: command => miniAppRequest("/api/entries", { command }),
@@ -792,6 +729,23 @@ const repeatEntryView = createRepeatEntryView({
     expire,
     defaults: entryDefaults,
     onSaved: entrySaved,
+});
+const dishEditor = createDishEditor({
+    request: command => miniAppRequest("/api/entries", { command }),
+    edit: diaryRequest,
+    handleAccessError,
+    expire,
+    defaults: entryDefaults,
+    onSaved: entrySaved,
+    onEdited: async (result, itemId) => {
+        if (!result) return refreshDiary();
+        installDiary(result);
+        if (!model) return;
+        setActionStatus("Блюдо обновлено.");
+        focusDish(itemId);
+    },
+    onAI: options => entryView.open(options),
+    onHistory: options => repeatEntryView.openHistory(options, () => dishEditor.open(options)),
 });
 
 entryButton.addEventListener("click", () => {

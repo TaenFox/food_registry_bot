@@ -35,6 +35,46 @@
   justify-self: start; min-height: 44px; padding: 5px 10px; border: 1px solid var(--rule);
   border-radius: 8px; font: inherit; color: var(--action); background: var(--panel);
 }
+.entry-composer .entry-target { color: var(--muted); font-size: 12px; margin: 0; }
+.entry-composer .entry-target:empty { display: none; }
+.viewport-composer[open] {
+  display: flex; flex-direction: column; overflow: hidden;
+  bottom: var(--composer-bottom, 0px); max-height: var(--composer-height, 100dvh);
+}
+.viewport-composer form { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 8px; }
+.viewport-composer header, .viewport-composer .entry-modes, .viewport-composer .entry-form-footer { flex-shrink: 0; }
+.viewport-composer .composer-scroll {
+  display: grid; align-content: start; flex: 1 1 auto; min-height: 0; gap: 9px; padding: 2px 1px 9px;
+  overflow: auto; overscroll-behavior: contain; scroll-padding: 8px;
+}
+.viewport-composer .entry-modes {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  gap: 3px; padding: 3px; border-radius: 8px; background: var(--panel);
+}
+.viewport-composer .entry-modes > button {
+  min-height: 44px; margin: 0; padding: 3px 4px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 12px; justify-self: stretch;
+}
+.viewport-composer .entry-modes > button[aria-pressed="true"] {
+  color: var(--ink); background: var(--page); font-weight: 650;
+}
+.viewport-composer .entry-form-footer { display: grid; gap: 4px; }
+#dish-editor[open] {
+  inset: var(--composer-top, 0px) 0 auto; height: var(--composer-height, 100dvh); border-radius: 0;
+}
+#dish-editor :is(fieldset, legend) { min-width: 0; border: 0; margin: 0; padding: 0; }
+#dish-editor legend { font-weight: 650; }
+#dish-editor fieldset .entry-target { margin-top: 5px; }
+#dish-editor .dish-basis { margin: 4px 0 7px; }
+#dish-editor .editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 8px; }
+#dish-editor input { font-variant-numeric: tabular-nums; }
+#dish-editor select {
+  width: 100%; min-height: 44px; padding: 6px; box-sizing: border-box;
+  border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit;
+}
+#dish-editor .dish-beverage { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+#dish-editor .dish-beverage input { width: 19px; min-height: initial; height: 19px; padding: 0; }
+.entry-composer [hidden] { display: none !important; }
 #repeat-composer { max-height: 85dvh; overflow-y: auto; }
 #repeat-composer .repeat-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto 44px;
@@ -73,7 +113,9 @@
 }
 #repeat-composer .history-choice[aria-pressed="true"] { background: var(--selection); }
 #repeat-composer .history-mark { font-weight: 650; color: var(--kcal); }
-#diary-trends .meal-repeat {
+#diary-trends .meal-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+#diary-trends :is(.meal-add,.meal-repeat) {
   min-height: 44px; padding: 5px 8px; border: 0; border-radius: 7px;
   color: var(--action); background: transparent; font: inherit; font-size: 12px; cursor: pointer;
 }
+#diary-trends .meal-add { background: var(--panel); font-weight: 650; }
